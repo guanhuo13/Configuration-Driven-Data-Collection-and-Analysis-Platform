@@ -1,4 +1,4 @@
-# data-collection-analysis-platform
+# Configuration-Driven-Data-Collection-and-Analysis-Platform
 
 一个基于配置驱动的采集-入库-分析一体化平台，目标是让任务流程从“硬编码”升级为“可视化 + 配置化 + 可追溯”。
 
