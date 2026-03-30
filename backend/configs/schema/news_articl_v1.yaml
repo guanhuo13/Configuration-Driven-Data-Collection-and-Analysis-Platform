@@ -1,0 +1,19 @@
+model_id: news_articl
+table_name: news_article
+version: v1
+fields:
+- name: id
+  data_type: integer
+  nullable: false
+  primary_key: true
+  default: null
+- name: title
+  data_type: string
+  nullable: false
+  primary_key: false
+  default: null
+- name: published_at
+  data_type: datetime
+  nullable: true
+  primary_key: false
+  default: null

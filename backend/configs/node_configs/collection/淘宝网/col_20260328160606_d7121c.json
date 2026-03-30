@@ -1,0 +1,50 @@
+{
+  "ids": {
+    "collection_id": "col_20260328160606_d7121c",
+    "call_id": "call_20260328160606_223c4c",
+    "extract_id": "ext_20260328160606_80a30c",
+    "storage_id": "sto_20260328160606_c3d47a"
+  },
+  "call": {
+    "input_mode": "url",
+    "url": "",
+    "curl_command": "",
+    "method": "GET",
+    "headers": {},
+    "params": {},
+    "body": null,
+    "cookies": {},
+    "timeout_seconds": 20,
+    "verify_tls": true
+  },
+  "storage": {
+    "storage_name": "sto_20260328160606_c3d47a",
+    "storage_path": "runs/collection",
+    "csv_file_name": "",
+    "raw_dump_enabled": true
+  },
+  "extract": {
+    "mode": "api",
+    "parser": "json_path",
+    "item_selector": "",
+    "rules": [
+      {
+        "field": "title",
+        "selector": "",
+        "json_path": "title",
+        "attr": ""
+      }
+    ]
+  },
+  "anti_bot": {
+    "proxy_pool": [],
+    "proxy_mode": "random",
+    "request_retry_count": 0,
+    "request_retry_backoff_seconds": 0.5,
+    "random_delay_min_ms": 0,
+    "random_delay_max_ms": 0,
+    "user_agent_pool": [],
+    "spoof_headers": {}
+  },
+  "saved_at": "2026-03-28T16:06:15.304Z"
+}

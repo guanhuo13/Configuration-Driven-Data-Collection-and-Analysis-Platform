@@ -1,0 +1,46 @@
+{
+  "model": {
+    "model_id": "douban_store",
+    "table_name": "douban_store",
+    "version": "v1",
+    "fields": [
+      {
+        "name": "book_title",
+        "data_type": "string",
+        "nullable": false,
+        "primary_key": false
+      },
+      {
+        "name": "book_url",
+        "data_type": "string",
+        "nullable": false,
+        "primary_key": false
+      }
+    ]
+  },
+  "mappings": [
+    {
+      "csv_field": "book_title",
+      "model_field": "book_title",
+      "required": true
+    },
+    {
+      "csv_field": "book_url",
+      "model_field": "book_url",
+      "required": true
+    }
+  ],
+  "storage": {
+    "database_url": "sqlite:///F:/AI coding Program/data cll-ays/backend/runs/demo_storage.db",
+    "source_input_key": "source_csv",
+    "batch_size": 500,
+    "migration": {
+      "enabled": true,
+      "auto_apply": true,
+      "previous_model": null
+    }
+  },
+  "collection_config_id": "douban_book_chart",
+  "csv_path": "F:\\AI coding Program\\data cll-ays\\backend\\runs\\collection\\douban_book_chart.csv",
+  "saved_at": "2026-03-30T09:16:41.724Z"
+}
