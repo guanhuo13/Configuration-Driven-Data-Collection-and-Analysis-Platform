@@ -41,7 +41,11 @@ def test_extract_records_json_path_mode() -> None:
 
 
 class _FakeClient:
+    def __init__(self) -> None:
+        self.last_anti_bot = None
+
     async def fetch_http(self, call, anti_bot, *, url):
+        self.last_anti_bot = anti_bot
         return {
             "url": url,
             "status_code": 200,
@@ -119,3 +123,67 @@ def test_collection_pipeline_detail_follow_and_csv_output(tmp_path: Path) -> Non
     meta = outputs["detail_csv"]
     assert meta["row_count"] == 2
     assert Path(meta["csv_path"]).exists()
+
+
+def test_collection_pipeline_uses_global_anti_bot_when_local_module_disabled(tmp_path: Path) -> None:
+    client = _FakeClient()
+    node = TaskNodeConfig.model_validate(
+        {
+            "node_id": "col_global_default",
+            "node_type": "collection",
+            "name": "global-default",
+            "depends_on": [],
+            "input_bindings": [],
+            "output_bindings": [{"output_key": "collection_output", "artifact_type": "csv"}],
+            "parameters": {
+                "call": {"input_mode": "url", "url": "https://example.com/1"},
+                "storage": {"storage_name": "out", "storage_path": str(tmp_path / "out")},
+                "extract": {
+                    "mode": "api",
+                    "parser": "json_path",
+                    "rules": [{"field": "title", "json_path": "$.title"}],
+                },
+                "anti_bot_enabled": False,
+                "anti_bot": {"request_retry_count": 1},
+            },
+        }
+    )
+
+    global_anti_bot = AntiBotConfig(request_retry_count=5)
+    pipeline = CollectionPipeline(client=client)
+    asyncio.run(pipeline.run(node=node, inputs={}, global_anti_bot=global_anti_bot))
+
+    assert client.last_anti_bot is not None
+    assert client.last_anti_bot.request_retry_count == 5
+
+
+def test_collection_pipeline_uses_local_anti_bot_when_local_module_enabled(tmp_path: Path) -> None:
+    client = _FakeClient()
+    node = TaskNodeConfig.model_validate(
+        {
+            "node_id": "col_local_override",
+            "node_type": "collection",
+            "name": "local-override",
+            "depends_on": [],
+            "input_bindings": [],
+            "output_bindings": [{"output_key": "collection_output", "artifact_type": "csv"}],
+            "parameters": {
+                "call": {"input_mode": "url", "url": "https://example.com/2"},
+                "storage": {"storage_name": "out", "storage_path": str(tmp_path / "out")},
+                "extract": {
+                    "mode": "api",
+                    "parser": "json_path",
+                    "rules": [{"field": "title", "json_path": "$.title"}],
+                },
+                "anti_bot_enabled": True,
+                "anti_bot": {"request_retry_count": 1},
+            },
+        }
+    )
+
+    global_anti_bot = AntiBotConfig(request_retry_count=5)
+    pipeline = CollectionPipeline(client=client)
+    asyncio.run(pipeline.run(node=node, inputs={}, global_anti_bot=global_anti_bot))
+
+    assert client.last_anti_bot is not None
+    assert client.last_anti_bot.request_retry_count == 1

@@ -74,3 +74,34 @@ def test_toolkit_export_query_result(tmp_path: Path) -> None:
 
     assert Path(export.file_path).exists()
     assert export.row_count == query_result.row_count
+
+
+def test_toolkit_export_query_result_with_long_text(tmp_path: Path) -> None:
+    pytest.importorskip("openpyxl")
+
+    db_path = tmp_path / "analysis_export_long.db"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS t (content TEXT)")
+        conn.execute("DELETE FROM t")
+        conn.execute("INSERT INTO t(content) VALUES (?)", ("x" * 40000,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    toolkit = AnalysisToolkit(workspace_root=str(tmp_path))
+    query_result = toolkit.query(
+        SQLQueryRequest(
+            database_url=f"sqlite:///{db_path}",
+            query="SELECT content FROM t",
+            max_rows=10,
+            offset=0,
+        )
+    )
+
+    export = toolkit.export_query_result(
+        SQLExportRequest(query_result=query_result, output_dir="runs/analysis", file_name="demo_long.xlsx")
+    )
+
+    assert Path(export.file_path).exists()
+    assert export.row_count == 1

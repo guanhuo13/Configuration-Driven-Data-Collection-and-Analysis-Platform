@@ -4,12 +4,14 @@ import os
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse
 
 from dcap.core.settings import get_settings
 
 router = APIRouter()
+
+_EXCEL_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def _json_response(success: bool, message: str, data: dict | None = None) -> dict:
@@ -115,3 +117,18 @@ def open_directory(path: str = Query(min_length=1)) -> JSONResponse:
             {"path": str(target), "opened_dir": str(opened_dir)},
         ),
     )
+
+
+@router.get("/files/download")
+def download_file(path: str = Query(min_length=1)) -> FileResponse:
+    base_dir = Path(get_settings().workspace_root).resolve()
+    try:
+        target = _resolve_under_base(base_dir, path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"file not found: {target}")
+
+    media_type = _EXCEL_MEDIA_TYPE if target.suffix.lower() == ".xlsx" else "application/octet-stream"
+    return FileResponse(path=target, media_type=media_type, filename=target.name)

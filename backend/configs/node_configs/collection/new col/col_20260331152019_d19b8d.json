@@ -1,0 +1,74 @@
+{
+  "ids": {
+    "collection_id": "col_20260331152019_d19b8d",
+    "call_id": "call_20260331152019_f3d367",
+    "extract_id": "ext_20260331152019_7b7840",
+    "storage_id": "sto_20260331152019_dcc9f9"
+  },
+  "call": {
+    "input_mode": "url",
+    "url": "https://book.douban.com/chart?subcat=literary&updated_at=2026-03-02",
+    "curl_command": "",
+    "method": "GET",
+    "headers": {
+      "Referer": "https://book.douban.com/",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+    },
+    "params": {},
+    "body": null,
+    "cookies": {},
+    "timeout_seconds": 30,
+    "verify_tls": true
+  },
+  "storage": {
+    "storage_name": "sto_20260331152019_dcc9f9",
+    "storage_path": "F:/AI coding Program/data cll-ays/runs/collection",
+    "csv_file_name": "douban_latest_booklist_names.csv",
+    "raw_dump_enabled": true
+  },
+  "extract": {
+    "mode": "static",
+    "parser": "xpath",
+    "item_selector": "//*[@id=\"content\"]/div[2]/div[1]/ul/li/div[2]/h2/a",
+    "rules": [
+      {
+        "field": "book_name",
+        "attr": "",
+        "selector": "text()",
+        "json_path": ""
+      }
+    ]
+  },
+  "anti_bot_enabled": true,
+  "anti_bot": {
+    "proxy_pool": [],
+    "proxy_mode": "random",
+    "request_retry_count": 2,
+    "request_retry_backoff_seconds": 1,
+    "random_delay_min_ms": 0,
+    "random_delay_max_ms": 0,
+    "user_agent_pool": [],
+    "spoof_headers": {}
+  },
+  "canvas_blocks": [
+    "call",
+    "extract",
+    "storage",
+    "anti_bot"
+  ],
+  "canvas_links": [
+    {
+      "from": "call",
+      "to": "storage"
+    },
+    {
+      "from": "storage",
+      "to": "extract"
+    },
+    {
+      "from": "extract",
+      "to": "anti_bot"
+    }
+  ],
+  "saved_at": "2026-03-31T16:48:23.556Z"
+}

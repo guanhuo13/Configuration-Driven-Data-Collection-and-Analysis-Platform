@@ -45,12 +45,86 @@ const canvasModuleMap = {
   anti_bot: "反爬策略",
 };
 
+const canvasFlowOrder = ["call", "storage", "extract", "anti_bot"];
+
+const defaultAntiBotConfig = {
+  proxy_pool: [],
+  proxy_mode: "random",
+  request_retry_count: 2,
+  request_retry_backoff_seconds: 0.8,
+  random_delay_min_ms: 200,
+  random_delay_max_ms: 1200,
+  user_agent_pool: [],
+  spoof_headers: {},
+};
+
+function normalizeCanvasBlocks(raw) {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const validKeys = new Set(Object.keys(canvasModuleMap));
+  const deduped = [];
+  const seen = new Set();
+
+  for (const item of raw) {
+    if (typeof item !== "string") {
+      continue;
+    }
+    const key = item.trim();
+    if (!validKeys.has(key) || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    deduped.push(key);
+  }
+
+  return deduped;
+}
+
+function buildCanvasLinks(blocks) {
+  const present = new Set(blocks || []);
+  const links = [];
+
+  for (let idx = 0; idx < canvasFlowOrder.length - 1; idx += 1) {
+    const from = canvasFlowOrder[idx];
+    const to = canvasFlowOrder[idx + 1];
+    if (present.has(from) && present.has(to)) {
+      links.push({ from, to });
+    }
+  }
+
+  return links;
+}
+
 function safeJson(text, fallback) {
   try {
     return JSON.parse(text);
   } catch {
     return fallback;
   }
+}
+
+function buildAntiBotPayload(baseConfig, proxyText, uaText, spoofText) {
+  return {
+    ...baseConfig,
+    proxy_pool: (proxyText || "")
+      .split("\n")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    user_agent_pool: (uaText || "")
+      .split("\n")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    spoof_headers: safeJson(spoofText, {}),
+  };
+}
+
+function applyAntiBotEditor(payload, applyConfig, applyProxyText, applyUaText, applySpoofText) {
+  applyConfig(payload);
+  applyProxyText((payload.proxy_pool || []).join("\n"));
+  applyUaText((payload.user_agent_pool || []).join("\n"));
+  applySpoofText(JSON.stringify(payload.spoof_headers || {}, null, 2));
 }
 
 function isAbsolutePath(path) {
@@ -97,22 +171,19 @@ export default function CollectionPage() {
     item_selector: "",
     rules: [{ field: "title", selector: "", json_path: "title", attr: "" }],
   });
-  const [antiBot, setAntiBot] = useState({
-    proxy_pool: [],
-    proxy_mode: "random",
-    request_retry_count: 2,
-    request_retry_backoff_seconds: 0.8,
-    random_delay_min_ms: 200,
-    random_delay_max_ms: 1200,
-    user_agent_pool: [],
-    spoof_headers: {},
-  });
+  const [antiBot, setAntiBot] = useState(defaultAntiBotConfig);
   const [headersText, setHeadersText] = useState("{}");
   const [paramsText, setParamsText] = useState("{}");
   const [bodyText, setBodyText] = useState("null");
   const [proxyPoolText, setProxyPoolText] = useState("");
   const [uaPoolText, setUaPoolText] = useState("");
   const [spoofHeadersText, setSpoofHeadersText] = useState("{}");
+  const [globalAntiBot, setGlobalAntiBot] = useState(defaultAntiBotConfig);
+  const [globalProxyPoolText, setGlobalProxyPoolText] = useState("");
+  const [globalUaPoolText, setGlobalUaPoolText] = useState("");
+  const [globalSpoofHeadersText, setGlobalSpoofHeadersText] = useState("{}");
+  const [globalAntiBotOpen, setGlobalAntiBotOpen] = useState(false);
+  const [globalAntiBotSaving, setGlobalAntiBotSaving] = useState(false);
   const [runSummary, setRunSummary] = useState(null);
   const [running, setRunning] = useState(false);
   const [canvasBlocks, setCanvasBlocks] = useState([]);
@@ -121,6 +192,14 @@ export default function CollectionPage() {
   const [configTree, setConfigTree] = useState([]);
   const [selectedConfigKey, setSelectedConfigKey] = useState("");
   const [workspaceRoot, setWorkspaceRoot] = useState("");
+  const antiBotEnabled = canvasBlocks.includes("anti_bot");
+
+  const orderedCanvasBlocks = useMemo(() => {
+    const present = new Set(canvasBlocks);
+    return canvasFlowOrder.filter((key) => present.has(key));
+  }, [canvasBlocks]);
+
+  const canvasLinks = useMemo(() => buildCanvasLinks(canvasBlocks), [canvasBlocks]);
 
   useEffect(() => {
     loadWorkspaceRoot();
@@ -172,13 +251,24 @@ export default function CollectionPage() {
   const loadAntiBot = async () => {
     try {
       const data = await collectionApi.getAntiBot();
-      setAntiBot(data);
-      setProxyPoolText((data.proxy_pool || []).join("\n"));
-      setUaPoolText((data.user_agent_pool || []).join("\n"));
-      setSpoofHeadersText(JSON.stringify(data.spoof_headers || {}, null, 2));
+      applyAntiBotEditor(data, setAntiBot, setProxyPoolText, setUaPoolText, setSpoofHeadersText);
     } catch (error) {
       message.warning(`读取反爬配置失败: ${error.message}`);
     }
+  };
+
+  const loadGlobalAntiBot = async () => {
+    try {
+      const data = await collectionApi.getAntiBot();
+      applyAntiBotEditor(data, setGlobalAntiBot, setGlobalProxyPoolText, setGlobalUaPoolText, setGlobalSpoofHeadersText);
+    } catch (error) {
+      message.warning(`读取全局策略失败: ${error.message}`);
+    }
+  };
+
+  const onOpenGlobalAntiBot = async () => {
+    setGlobalAntiBotOpen(true);
+    await loadGlobalAntiBot();
   };
 
   const onParseCurl = async () => {
@@ -199,29 +289,29 @@ export default function CollectionPage() {
   };
 
   const onSaveAntiBot = async () => {
-    const payload = {
-      ...antiBot,
-      proxy_pool: proxyPoolText
-        .split("\n")
-        .map((item) => item.trim())
-        .filter(Boolean),
-      user_agent_pool: uaPoolText
-        .split("\n")
-        .map((item) => item.trim())
-        .filter(Boolean),
-      spoof_headers: safeJson(spoofHeadersText, {}),
-    };
+    const payload = buildAntiBotPayload(antiBot, proxyPoolText, uaPoolText, spoofHeadersText);
 
+    setAntiBot(payload);
+    message.success("已应用到当前采集配置（不会修改全局策略）");
+  };
+
+  const onSaveGlobalAntiBot = async () => {
+    const payload = buildAntiBotPayload(globalAntiBot, globalProxyPoolText, globalUaPoolText, globalSpoofHeadersText);
     try {
+      setGlobalAntiBotSaving(true);
       const data = await collectionApi.saveAntiBot(payload);
-      setAntiBot(data);
-      message.success("反爬配置已保存");
+      applyAntiBotEditor(data, setGlobalAntiBot, setGlobalProxyPoolText, setGlobalUaPoolText, setGlobalSpoofHeadersText);
+      message.success("全局策略已保存");
     } catch (error) {
-      message.error(`保存失败: ${error.message}`);
+      message.error(`保存全局策略失败: ${error.message}`);
+    } finally {
+      setGlobalAntiBotSaving(false);
     }
   };
 
   const nodeConfig = useMemo(() => {
+    const localAntiBot = buildAntiBotPayload(antiBot, proxyPoolText, uaPoolText, spoofHeadersText);
+
     return {
       ids: idBundle,
       call: {
@@ -232,14 +322,10 @@ export default function CollectionPage() {
       },
       storage: storageConfig,
       extract: extractConfig,
-      anti_bot: {
-        ...antiBot,
-        proxy_pool: proxyPoolText.split("\n").map((item) => item.trim()).filter(Boolean),
-        user_agent_pool: uaPoolText.split("\n").map((item) => item.trim()).filter(Boolean),
-        spoof_headers: safeJson(spoofHeadersText, {}),
-      },
+      anti_bot_enabled: antiBotEnabled,
+      ...(antiBotEnabled ? { anti_bot: localAntiBot } : {}),
     };
-  }, [antiBot, bodyText, callConfig, extractConfig, headersText, idBundle, paramsText, proxyPoolText, spoofHeadersText, storageConfig, uaPoolText]);
+  }, [antiBot, antiBotEnabled, bodyText, callConfig, extractConfig, headersText, idBundle, paramsText, proxyPoolText, spoofHeadersText, storageConfig, uaPoolText]);
 
   useEffect(() => {
     if (!workspaceRoot) return;
@@ -425,6 +511,8 @@ export default function CollectionPage() {
       const folderPath = resolveTargetFolder() || null;
       const payload = {
         ...nodeConfig,
+        canvas_blocks: canvasBlocks,
+        canvas_links: canvasLinks,
         saved_at: new Date().toISOString(),
       };
       const data = await collectionApi.saveConfig(folderPath, idBundle.collection_id, payload);
@@ -462,11 +550,23 @@ export default function CollectionPage() {
     }
     if (config.anti_bot) {
       const nextAntiBot = { ...antiBot, ...config.anti_bot };
-      setAntiBot(nextAntiBot);
-      setProxyPoolText((nextAntiBot.proxy_pool || []).join("\n"));
-      setUaPoolText((nextAntiBot.user_agent_pool || []).join("\n"));
-      setSpoofHeadersText(JSON.stringify(nextAntiBot.spoof_headers || {}, null, 2));
+      applyAntiBotEditor(nextAntiBot, setAntiBot, setProxyPoolText, setUaPoolText, setSpoofHeadersText);
     }
+
+    const loadedCanvasBlocks = normalizeCanvasBlocks(
+      Array.isArray(config.canvas_blocks) ? config.canvas_blocks : config.workspace?.canvas_blocks
+    );
+    const inferredAntiBotEnabled =
+      loadedCanvasBlocks.includes("anti_bot") ||
+      Boolean(config.anti_bot_enabled) ||
+      (config.anti_bot && typeof config.anti_bot === "object");
+
+    if (inferredAntiBotEnabled && !loadedCanvasBlocks.includes("anti_bot")) {
+      loadedCanvasBlocks.push("anti_bot");
+    }
+
+    setCanvasBlocks(loadedCanvasBlocks);
+    setActiveCanvasModule((prev) => (loadedCanvasBlocks.includes(prev) ? prev : null));
   };
 
   const onSelectTree = async (keys, info) => {
@@ -854,9 +954,95 @@ export default function CollectionPage() {
       </Form.Item>
 
       <Space>
-        <Button onClick={loadAntiBot}>从后端读取</Button>
+        <Button onClick={loadAntiBot}>读取全局策略</Button>
         <Button type="primary" onClick={onSaveAntiBot}>
-          保存反爬配置
+          应用到当前采集配置
+        </Button>
+      </Space>
+    </Form>
+  );
+
+  const renderGlobalAntiBotEditor = () => (
+    <Form layout="vertical">
+      <Row gutter={10}>
+        <Col span={12}>
+          <Form.Item label="重试次数">
+            <InputNumber
+              min={0}
+              max={10}
+              value={globalAntiBot.request_retry_count}
+              style={{ width: "100%" }}
+              onChange={(value) => setGlobalAntiBot((prev) => ({ ...prev, request_retry_count: value || 0 }))}
+            />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="退避秒数">
+            <InputNumber
+              min={0}
+              max={60}
+              step={0.1}
+              value={globalAntiBot.request_retry_backoff_seconds}
+              style={{ width: "100%" }}
+              onChange={(value) =>
+                setGlobalAntiBot((prev) => ({ ...prev, request_retry_backoff_seconds: value || 0 }))
+              }
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={10}>
+        <Col span={12}>
+          <Form.Item label="随机延迟最小(ms)">
+            <InputNumber
+              min={0}
+              max={60000}
+              value={globalAntiBot.random_delay_min_ms}
+              style={{ width: "100%" }}
+              onChange={(value) => setGlobalAntiBot((prev) => ({ ...prev, random_delay_min_ms: value || 0 }))}
+            />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="随机延迟最大(ms)">
+            <InputNumber
+              min={0}
+              max={60000}
+              value={globalAntiBot.random_delay_max_ms}
+              style={{ width: "100%" }}
+              onChange={(value) => setGlobalAntiBot((prev) => ({ ...prev, random_delay_max_ms: value || 0 }))}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item label="代理池(proxy_pool) 每行一个">
+        <Input.TextArea
+          autoSize={{ minRows: 3 }}
+          value={globalProxyPoolText}
+          onChange={(event) => setGlobalProxyPoolText(event.target.value)}
+        />
+      </Form.Item>
+      <Form.Item label="UA池(user_agent_pool) 每行一个">
+        <Input.TextArea
+          autoSize={{ minRows: 3 }}
+          value={globalUaPoolText}
+          onChange={(event) => setGlobalUaPoolText(event.target.value)}
+        />
+      </Form.Item>
+      <Form.Item label="伪装请求头(spoof_headers JSON)">
+        <Input.TextArea
+          className="code-box"
+          value={globalSpoofHeadersText}
+          onChange={(event) => setGlobalSpoofHeadersText(event.target.value)}
+        />
+      </Form.Item>
+
+      <Space>
+        <Button onClick={loadGlobalAntiBot}>读取后端全局策略</Button>
+        <Button type="primary" loading={globalAntiBotSaving} onClick={onSaveGlobalAntiBot}>
+          保存全局策略
         </Button>
       </Space>
     </Form>
@@ -945,7 +1131,11 @@ export default function CollectionPage() {
         </Col>
       </Row>
 
-      <Card className="surface-card" title="工作画布（右键创建配置方块，左键打开编辑）">
+      <Card
+        className="surface-card"
+        title="工作画布（右键创建配置方块，左键打开编辑）"
+        extra={<Button onClick={onOpenGlobalAntiBot}>编辑全局策略</Button>}
+      >
         <Dropdown
           trigger={["contextMenu"]}
           menu={{
@@ -965,13 +1155,19 @@ export default function CollectionPage() {
             {canvasBlocks.length === 0 ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="右键画布可创建 调用/存储/提取/反爬 配置方块" />
             ) : (
-              <Space wrap>
-                {canvasBlocks.map((blockKey) => (
-                  <Button key={blockKey} type="default" onClick={() => setActiveCanvasModule(blockKey)}>
-                    {canvasModuleMap[blockKey]}
-                  </Button>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                {orderedCanvasBlocks.map((blockKey, idx) => (
+                  <div key={blockKey} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {idx > 0 &&
+                    canvasFlowOrder.indexOf(orderedCanvasBlocks[idx - 1]) + 1 === canvasFlowOrder.indexOf(blockKey) ? (
+                      <Typography.Text style={{ color: "#0f766e", fontWeight: 600 }}>→</Typography.Text>
+                    ) : null}
+                    <Button type="default" onClick={() => setActiveCanvasModule(blockKey)}>
+                      {canvasModuleMap[blockKey]}
+                    </Button>
+                  </div>
                 ))}
-              </Space>
+              </div>
             )}
           </div>
         </Dropdown>
@@ -1028,6 +1224,17 @@ export default function CollectionPage() {
         destroyOnHidden={false}
       >
         {renderAntiBotEditor()}
+      </Modal>
+
+      <Modal
+        title="编辑全局策略"
+        open={globalAntiBotOpen}
+        onCancel={() => setGlobalAntiBotOpen(false)}
+        footer={null}
+        width={920}
+        destroyOnHidden={false}
+      >
+        {renderGlobalAntiBotEditor()}
       </Modal>
 
       <Card className="surface-card" title="采集节点参数预览（可直接放入 workflow.parameters）">

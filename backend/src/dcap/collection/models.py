@@ -91,6 +91,7 @@ class CollectionNodeParameters(BaseModel):
     call: CallConfig = Field(default_factory=CallConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     extract: ExtractConfig = Field(default_factory=ExtractConfig)
+    anti_bot_enabled: bool = False
     anti_bot: AntiBotConfig = Field(default_factory=AntiBotConfig)
     detail_follow: DetailFollowConfig = Field(default_factory=DetailFollowConfig)
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
@@ -99,6 +100,8 @@ class CollectionNodeParameters(BaseModel):
 def normalize_collection_parameters(raw: dict[str, Any], node_id: str) -> CollectionNodeParameters:
     if "call" in raw or "storage" in raw or "extract" in raw:
         payload = dict(raw)
+        if "anti_bot_enabled" not in payload:
+            payload["anti_bot_enabled"] = "anti_bot" in payload
         payload.setdefault("storage", {})
         payload["storage"].setdefault("storage_name", node_id)
         return CollectionNodeParameters.model_validate(payload)
@@ -129,6 +132,7 @@ def normalize_collection_parameters(raw: dict[str, Any], node_id: str) -> Collec
             "item_selector": raw.get("item_selector"),
             "rules": raw.get("extract_rules", []),
         },
+        "anti_bot_enabled": bool(raw.get("anti_bot")),
         "anti_bot": raw.get("anti_bot", {}),
         "detail_follow": raw.get("detail_follow", {}),
         "browser": raw.get("browser", {}),

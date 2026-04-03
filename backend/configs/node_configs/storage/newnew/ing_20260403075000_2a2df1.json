@@ -1,0 +1,65 @@
+{
+  "mappings": [
+    {
+      "csv_field": "data_item",
+      "default_value": null,
+      "required": false,
+      "model_field": "data_item"
+    }
+  ],
+  "saved_at": "2026-04-03T15:50:00.1848654+08:00",
+  "ids": {
+    "storage_id": "sto_20260403075000_2b42e5",
+    "ingestion_id": "ing_20260403075000_2a2df1"
+  },
+  "collection_config_id": "col_20260403074903_2bae57",
+  "storage": {
+    "selected_database_name": "demo_storage",
+    "batch_size": 500,
+    "model": {
+      "table_name": "SZ_storetest",
+      "model_id": "SZ_storetest_model",
+      "version": "v1",
+      "fields": [
+        {
+          "data_type": "text",
+          "default": null,
+          "name": "data_item",
+          "primary_key": false,
+          "nullable": true
+        }
+      ]
+    },
+    "mapping": [
+      {
+        "csv_field": "data_item",
+        "default_value": null,
+        "required": false,
+        "model_field": "data_item"
+      }
+    ],
+    "migration": {
+      "previous_model": null,
+      "auto_apply": false,
+      "enabled": false
+    },
+    "database_url": "sqlite:///G:/demo_storage.db",
+    "source_input_key": "source_csv",
+    "collection_config_id": "col_20260403074903_2bae57"
+  },
+  "model": {
+    "table_name": "SZ_storetest",
+    "model_id": "SZ_storetest_model",
+    "version": "v1",
+    "fields": [
+      {
+        "data_type": "text",
+        "default": null,
+        "name": "data_item",
+        "primary_key": false,
+        "nullable": true
+      }
+    ]
+  },
+  "csv_path": "F:/AI coding Program/data cll-ays/backend/runs/collection/szse_latest_announcements_data_20260403.csv"
+}

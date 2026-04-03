@@ -13,9 +13,9 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { analysisApi, storageApi } from "../api/client";
+import { analysisApi, getPreferredApiBase, storageApi } from "../api/client";
 
 const defaultPythonCode = `print("开始分析")
 print("结果行数:", len(result_rows))
@@ -26,19 +26,126 @@ else:
     _result = {"first_row": None, "row_count": 0}
 `;
 
+const analysisDraftStorageKey = "dcap.analysis.draft";
+
+const resultPageSizeOptions = ["10", "50", "100"];
+
+function resolveFilesApiBase() {
+  const preferred = String(getPreferredApiBase() || "").trim();
+  if (!preferred) {
+    return "/api";
+  }
+  return preferred.replace(/\/api\/v1\/?$/i, "/api");
+}
+
+function fallbackCopyText(text) {
+  if (typeof document === "undefined") {
+    throw new Error("当前环境不支持复制");
+  }
+
+  const input = document.createElement("textarea");
+  input.value = text;
+  input.setAttribute("readonly", "readonly");
+  input.style.position = "absolute";
+  input.style.left = "-9999px";
+  document.body.appendChild(input);
+  input.select();
+
+  const success = document.execCommand("copy");
+  document.body.removeChild(input);
+  if (!success) {
+    throw new Error("浏览器复制失败");
+  }
+}
+
+async function copyText(text) {
+  if (!text) {
+    return;
+  }
+
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  fallbackCopyText(text);
+}
+
+const readAnalysisDraft = () => {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(analysisDraftStorageKey);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    return {
+      databaseUrl: typeof parsed.databaseUrl === "string" ? parsed.databaseUrl : "",
+      query: typeof parsed.query === "string" ? parsed.query : "",
+      pythonCode: typeof parsed.pythonCode === "string" ? parsed.pythonCode : "",
+    };
+  } catch {
+    return null;
+  }
+};
+
 export default function AnalysisPage() {
-  const [databaseUrl, setDatabaseUrl] = useState("sqlite:///./runs/demo.db");
-  const [query, setQuery] = useState("SELECT 1 AS demo_value");
+  const savedDraft = readAnalysisDraft();
+  const [databaseUrl, setDatabaseUrl] = useState(savedDraft?.databaseUrl || "sqlite:///./runs/demo.db");
+  const [query, setQuery] = useState(savedDraft?.query || "SELECT 1 AS demo_value");
   const [maxRows, setMaxRows] = useState(1000);
   const [offset, setOffset] = useState(0);
 
   const [queryResult, setQueryResult] = useState(null);
   const [exportInfo, setExportInfo] = useState(null);
+  const [resultPageSize, setResultPageSize] = useState(10);
+  const [resultPageCurrent, setResultPageCurrent] = useState(1);
 
-  const [pythonCode, setPythonCode] = useState(defaultPythonCode);
+  const [pythonCode, setPythonCode] = useState(savedDraft?.pythonCode || defaultPythonCode);
   const [pythonStdout, setPythonStdout] = useState("");
   const [pythonResult, setPythonResult] = useState(null);
   const [pythonError, setPythonError] = useState("");
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(
+        analysisDraftStorageKey,
+        JSON.stringify({
+          databaseUrl,
+          query,
+          pythonCode,
+        })
+      );
+    } catch {
+      // Ignore quota and serialization errors.
+    }
+  }, [databaseUrl, query, pythonCode]);
+
+  useEffect(() => {
+    setResultPageCurrent(1);
+  }, [queryResult?.row_count]);
+
+  const onCopyByRightClick = async (text, hint) => {
+    if (!text) {
+      message.warning("当前内容为空，无法复制");
+      return;
+    }
+
+    try {
+      await copyText(text);
+      message.success(`${hint}已复制`);
+    } catch (error) {
+      message.error(`复制失败: ${error.message}`);
+    }
+  };
 
   const onSelectDatabaseFile = async () => {
     try {
@@ -83,7 +190,15 @@ export default function AnalysisPage() {
       });
       setQueryResult(data.query_result);
       setExportInfo(data.export);
-      message.success(`导出成功: ${data.export.file_path}`);
+      const downloadUrl = `${resolveFilesApiBase()}/files/download?path=${encodeURIComponent(data.export.file_path)}`;
+      const anchor = document.createElement("a");
+      anchor.href = downloadUrl;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      message.success("已触发浏览器下载，请查看默认下载目录");
     } catch (error) {
       message.error(`导出失败: ${error.message}`);
     }
@@ -131,6 +246,17 @@ _result = {
       dataIndex: key,
       key,
       ellipsis: true,
+      onHeaderCell: () => ({
+        onContextMenu: () => {
+          void onCopyByRightClick(String(key || ""), "表头");
+        },
+      }),
+      onCell: (record) => ({
+        onContextMenu: () => {
+          const value = record?.[key];
+          void onCopyByRightClick(value == null ? "" : String(value), "单元格");
+        },
+      }),
     }));
   }, [queryResult]);
 
@@ -175,7 +301,7 @@ _result = {
                 <Button type="primary" onClick={runQuery}>
                   运行 SQL
                 </Button>
-                <Button onClick={runExport}>运行并导出 Excel</Button>
+                <Button onClick={runExport}>导出查询结果集</Button>
                 <Button onClick={importResultTemplate}>一键导入 Python 模板</Button>
               </Space>
 
@@ -223,16 +349,32 @@ _result = {
         </Col>
       </Row>
 
-      <Card className="surface-card" title="查询结果集">
+      <Card className="surface-card analysis-result-card" title="查询结果集">
         {queryResult?.rows?.length ? (
-          <Table
-            rowKey={(_, index) => `${index}`}
-            columns={resultColumns}
-            dataSource={queryResult.rows}
-            size="small"
-            scroll={{ x: 960 }}
-            pagination={{ pageSize: 8 }}
-          />
+          <div className="analysis-result-scroll-shell">
+            <Table
+              rowKey={(_, index) => `${index}`}
+              columns={resultColumns}
+              dataSource={queryResult.rows}
+              size="small"
+              scroll={{ x: "max-content", y: 420 }}
+              pagination={{
+                current: resultPageCurrent,
+                pageSize: resultPageSize,
+                position: ["bottomRight"],
+                showSizeChanger: true,
+                pageSizeOptions: resultPageSizeOptions,
+                onShowSizeChange: (_, size) => {
+                  setResultPageSize(size);
+                  setResultPageCurrent(1);
+                },
+                onChange: (page, size) => {
+                  setResultPageCurrent(page);
+                  setResultPageSize(size);
+                },
+              }}
+            />
+          </div>
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="运行 SQL 后展示结果" />
         )}

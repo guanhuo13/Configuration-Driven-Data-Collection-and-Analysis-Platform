@@ -1,0 +1,14 @@
+model_id: douban_store
+table_name: douban_store
+version: v1
+fields:
+- name: book_title
+  data_type: string
+  nullable: false
+  primary_key: false
+  default: null
+- name: book_url
+  data_type: string
+  nullable: false
+  primary_key: false
+  default: null

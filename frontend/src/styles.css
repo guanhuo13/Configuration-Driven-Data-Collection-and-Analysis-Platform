@@ -152,3 +152,17 @@ body {
     padding: 18px;
   }
 }
+
+.analysis-result-card .ant-card-body {
+  padding-top: 12px;
+}
+
+.analysis-result-scroll-shell {
+  max-height: 62vh;
+  overflow: auto;
+}
+
+.analysis-result-scroll-shell .ant-table-cell,
+.analysis-result-scroll-shell .ant-table-thead > tr > th {
+  user-select: text;
+}

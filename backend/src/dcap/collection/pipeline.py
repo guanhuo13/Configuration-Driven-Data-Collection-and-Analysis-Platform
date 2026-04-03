@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from dcap.collection.client import CollectionHttpClient, merge_anti_bot
+from dcap.collection.client import CollectionHttpClient
 from dcap.collection.curl_parser import parse_curl_command
 from dcap.collection.extractors import extract_records
 from dcap.collection.models import AntiBotConfig, CollectionNodeParameters, ExtractMode, normalize_collection_parameters
@@ -24,7 +24,7 @@ class CollectionPipeline:
         global_anti_bot: AntiBotConfig,
     ) -> dict[str, Any]:
         params = normalize_collection_parameters(node.parameters, node.node_id)
-        anti_bot = merge_anti_bot(global_anti_bot, params.anti_bot)
+        anti_bot = params.anti_bot if params.anti_bot_enabled else global_anti_bot
         call = self._prepare_call_config(params, inputs)
 
         targets = self._resolve_targets(params=params, call_url=call.url, inputs=inputs)

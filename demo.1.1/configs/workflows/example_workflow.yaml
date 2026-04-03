@@ -1,0 +1,172 @@
+workflow_id: flow_20260328000000_demo
+name: 新闻采集入库分析演示流
+global_parameters:
+  owner: local-dev
+execution:
+  max_concurrency: 3
+  failure_policy: fail_fast
+nodes:
+  - node_id: col_seed_list
+    node_type: collection
+    name: 首层列表采集
+    depends_on: []
+    input_bindings:
+      - input_key: seed_url
+        artifact_type: raw_http
+        literal_value: https://example.com/news
+    output_bindings:
+      - output_key: list_csv
+        artifact_type: csv
+        description: 列表页提取结果
+    parameters:
+      call:
+        input_mode: url
+        method: GET
+      storage:
+        storage_name: list_output
+        storage_path: runs/collection
+      extract:
+        mode: api
+        parser: json_path
+        rules:
+          - field: title
+            json_path: $.title
+          - field: detail_url
+            json_path: $.url
+      anti_bot:
+        request_retry_count: 2
+        random_delay_min_ms: 200
+        random_delay_max_ms: 1200
+        spoof_headers:
+          Accept-Language: zh-CN,zh;q=0.9
+      detail_follow:
+        enabled: false
+      browser:
+        enabled: false
+    execution:
+      max_retries: 1
+      retry_backoff_seconds: 0.2
+
+  - node_id: col_detail_fetch
+    node_type: collection
+    name: 详情页二次采集
+    depends_on: [col_seed_list]
+    input_bindings:
+      - input_key: detail_url
+        artifact_type: csv
+        source_node_id: col_seed_list
+        source_output_key: list_csv
+    output_bindings:
+      - output_key: detail_csv
+        artifact_type: csv
+        description: 详情页提取结果
+    parameters:
+      call:
+        input_mode: url
+        method: GET
+      storage:
+        storage_name: detail_output
+        storage_path: runs/collection
+      extract:
+        mode: dynamic
+        parser: css
+        item_selector: article.news-item
+        rules:
+          - field: title
+            selector: h1
+          - field: published_at
+            selector: time
+            attr: datetime
+      detail_follow:
+        enabled: true
+        source_input_key: detail_url
+        source_url_field: detail_url
+      browser:
+        enabled: true
+        headless: true
+        wait_after_load_ms: 800
+      anti_bot:
+        request_retry_count: 1
+        user_agent_pool:
+          - Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36
+
+  - node_id: sto_news_article
+    node_type: storage
+    name: 数据模型入库
+    depends_on: [col_detail_fetch]
+    input_bindings:
+      - input_key: source_csv
+        artifact_type: csv
+        source_node_id: col_detail_fetch
+        source_output_key: detail_csv
+    output_bindings:
+      - output_key: article_table
+        artifact_type: table
+        description: PostgreSQL新闻表
+    parameters:
+      storage:
+        database_url: postgresql://dcap:dcap@127.0.0.1:5432/dcap
+        source_input_key: source_csv
+        model:
+          model_id: news_article
+          table_name: news_article
+          version: v1
+          fields:
+            - name: title
+              data_type: string
+              nullable: false
+            - name: published_at
+              data_type: datetime
+              nullable: true
+            - name: content
+              data_type: text
+              nullable: true
+            - name: source_url
+              data_type: string
+              nullable: true
+        mapping:
+          - csv_field: title
+            model_field: title
+            required: true
+          - csv_field: published_at
+            model_field: published_at
+          - csv_field: content
+            model_field: content
+          - csv_field: detail_url
+            model_field: source_url
+        migration:
+          enabled: true
+          auto_apply: true
+        batch_size: 500
+
+  - node_id: ana_news_query
+    node_type: analysis
+    name: SQL查询与导出
+    depends_on: [sto_news_article]
+    input_bindings:
+      - input_key: table_input
+        artifact_type: table
+        source_node_id: sto_news_article
+        source_output_key: article_table
+    output_bindings:
+      - output_key: query_result
+        artifact_type: query_result
+        description: 分析查询结果
+      - output_key: query_excel
+        artifact_type: excel
+        description: 查询结果Excel导出
+    parameters:
+      sql:
+        database_url: postgresql://dcap:dcap@127.0.0.1:5432/dcap
+        query: SELECT title, published_at FROM {table_name} ORDER BY published_at DESC
+        source_input_key: table_input
+        max_rows: 100
+      export:
+        enabled: true
+        output_dir: runs/analysis
+      python:
+        enabled: true
+        bootstrap_code: |
+          print("rows:", len(result_rows))
+          _result = {"columns": result_columns[:], "rows": len(result_rows)}
+        allowed_modules: ["math", "json", "datetime"]

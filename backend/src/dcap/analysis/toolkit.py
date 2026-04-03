@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import sqlite3
 import traceback
 from contextlib import contextmanager, redirect_stdout
@@ -60,7 +61,7 @@ class AnalysisToolkit:
         if payload.query_result.columns:
             sheet.append(payload.query_result.columns)
             for row in payload.query_result.rows:
-                sheet.append([row.get(col) for col in payload.query_result.columns])
+                sheet.append([_normalize_excel_cell(row.get(col)) for col in payload.query_result.columns])
 
         workbook.save(file_path)
         return SQLExportResponse(file_path=str(file_path), row_count=payload.query_result.row_count)
@@ -189,3 +190,18 @@ def _preview_value(value: Any) -> Any:
         return dict(list(value.items())[:10])
     text = repr(value)
     return text[:400]
+
+
+_EXCEL_CELL_MAX_LEN = 32767
+_ILLEGAL_EXCEL_CHAR_RE = re.compile(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]")
+
+
+def _normalize_excel_cell(value: Any) -> Any:
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+
+    text = str(value)
+    text = _ILLEGAL_EXCEL_CHAR_RE.sub("", text)
+    if len(text) > _EXCEL_CELL_MAX_LEN:
+        return text[:_EXCEL_CELL_MAX_LEN]
+    return text
